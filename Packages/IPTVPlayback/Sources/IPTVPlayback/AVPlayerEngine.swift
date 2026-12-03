@@ -40,7 +40,7 @@ public final class AVPlayerEngine: PlaybackEngine {
     private var timeControlObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var failedObserver: NSObjectProtocol?
-    private var periodicTimeObserver: Any?
+    nonisolated(unsafe) private var periodicTimeObserver: Any?
 
     private var retryCount = 0
     private let maxRetries = 3
