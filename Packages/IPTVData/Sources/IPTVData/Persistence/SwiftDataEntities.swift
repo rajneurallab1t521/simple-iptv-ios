@@ -103,8 +103,8 @@ public final class CategoryEntity {
         self.sortOrder = sortOrder
     }
 
-    public func toDomain() -> Category {
-        Category(
+    public func toDomain() -> IPTVDomain.Category {
+        IPTVDomain.Category(
             id: id,
             playlistId: playlistId,
             type: ContentType(rawValue: typeRaw) ?? .live,
