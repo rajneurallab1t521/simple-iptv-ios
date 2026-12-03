@@ -1,0 +1,25 @@
+# Xcode
+.DS_Store
+*.xcuserstate
+*.xcuserdatad
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcodeproj
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Secrets & Signing
+*.p12
+*.mobileprovision
+*.cer
+Config/Secrets.xcconfig
+
+# Antigravity / OS
+Thumbs.db
