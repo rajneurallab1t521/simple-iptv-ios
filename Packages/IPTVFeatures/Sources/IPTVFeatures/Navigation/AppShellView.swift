@@ -41,14 +41,15 @@ public struct AppShellView: View {
             if horizontalSizeClass == .regular {
                 NavigationSplitView {
                     List(
-                        AppTab.allCases,
                         selection: Binding<AppTab?>(
                             get: { selectedTab },
                             set: { if let newValue = $0 { selectedTab = newValue } }
                         )
-                    ) { tab in
-                        Label(tab.rawValue, systemImage: tab.systemImage)
-                            .tag(tab)
+                    ) {
+                        ForEach(AppTab.allCases) { tab in
+                            Label(tab.rawValue, systemImage: tab.systemImage)
+                                .tag(tab)
+                        }
                     }
                     .navigationTitle("Simple IPTV")
                 } detail: {
