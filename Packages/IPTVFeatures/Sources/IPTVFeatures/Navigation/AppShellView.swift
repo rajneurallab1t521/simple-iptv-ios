@@ -40,7 +40,13 @@ public struct AppShellView: View {
         Group {
             if horizontalSizeClass == .regular {
                 NavigationSplitView {
-                    List(AppTab.allCases, selection: $selectedTab) { tab in
+                    List(
+                        AppTab.allCases,
+                        selection: Binding<AppTab?>(
+                            get: { selectedTab },
+                            set: { if let newValue = $0 { selectedTab = newValue } }
+                        )
+                    ) { tab in
                         Label(tab.rawValue, systemImage: tab.systemImage)
                             .tag(tab)
                     }
