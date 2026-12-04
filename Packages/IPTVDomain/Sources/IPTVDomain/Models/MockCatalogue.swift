@@ -9,7 +9,6 @@ public enum MockCatalogue {
         displayName: "Demo Sample Playlist",
         sourceType: .m3uURL,
         credentialRef: PlaylistCredentialReference(key: "demo-playlist-key"),
-        allowVodDownloads: false,
         status: .connected,
         lastRefreshAt: Date()
     )

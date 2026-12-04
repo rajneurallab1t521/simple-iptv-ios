@@ -35,7 +35,6 @@ public struct Playlist: Identifiable, Hashable, Sendable {
     public let sourceType: PlaylistSourceType
     public let credentialRef: PlaylistCredentialReference
     public var epgURL: URL?
-    public var allowVodDownloads: Bool
     public var status: PlaylistStatus
     public var lastRefreshAt: Date?
     public let createdAt: Date
@@ -47,7 +46,6 @@ public struct Playlist: Identifiable, Hashable, Sendable {
         sourceType: PlaylistSourceType,
         credentialRef: PlaylistCredentialReference,
         epgURL: URL? = nil,
-        allowVodDownloads: Bool = false,
         status: PlaylistStatus = .connected,
         lastRefreshAt: Date? = nil,
         createdAt: Date = Date(),
@@ -58,7 +56,6 @@ public struct Playlist: Identifiable, Hashable, Sendable {
         self.sourceType = sourceType
         self.credentialRef = credentialRef
         self.epgURL = epgURL
-        self.allowVodDownloads = allowVodDownloads
         self.status = status
         self.lastRefreshAt = lastRefreshAt
         self.createdAt = createdAt
@@ -93,6 +90,8 @@ public struct Channel: Identifiable, Hashable, Sendable {
     public let categoryName: String
     public let tvgId: String?
     public let number: Int?
+    public let addedAt: Date?
+    public let sortOrder: Int
 
     public init(
         id: String,
@@ -104,7 +103,9 @@ public struct Channel: Identifiable, Hashable, Sendable {
         categoryId: String,
         categoryName: String,
         tvgId: String? = nil,
-        number: Int? = nil
+        number: Int? = nil,
+        addedAt: Date? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.playlistId = playlistId
@@ -116,6 +117,8 @@ public struct Channel: Identifiable, Hashable, Sendable {
         self.categoryName = categoryName
         self.tvgId = tvgId
         self.number = number
+        self.addedAt = addedAt
+        self.sortOrder = sortOrder
     }
 }
 
@@ -132,6 +135,8 @@ public struct Movie: Identifiable, Hashable, Sendable {
     public let year: String?
     public let genre: String?
     public let durationSeconds: Int?
+    public let addedAt: Date?
+    public let sortOrder: Int
 
     public init(
         id: String,
@@ -145,7 +150,9 @@ public struct Movie: Identifiable, Hashable, Sendable {
         plot: String? = nil,
         year: String? = nil,
         genre: String? = nil,
-        durationSeconds: Int? = nil
+        durationSeconds: Int? = nil,
+        addedAt: Date? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.playlistId = playlistId
@@ -159,6 +166,8 @@ public struct Movie: Identifiable, Hashable, Sendable {
         self.year = year
         self.genre = genre
         self.durationSeconds = durationSeconds
+        self.addedAt = addedAt
+        self.sortOrder = sortOrder
     }
 }
 
@@ -173,6 +182,8 @@ public struct Series: Identifiable, Hashable, Sendable {
     public let plot: String?
     public let year: String?
     public let genre: String?
+    public let addedAt: Date?
+    public let sortOrder: Int
 
     public init(
         id: String,
@@ -184,7 +195,9 @@ public struct Series: Identifiable, Hashable, Sendable {
         categoryName: String,
         plot: String? = nil,
         year: String? = nil,
-        genre: String? = nil
+        genre: String? = nil,
+        addedAt: Date? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.playlistId = playlistId
@@ -196,6 +209,8 @@ public struct Series: Identifiable, Hashable, Sendable {
         self.plot = plot
         self.year = year
         self.genre = genre
+        self.addedAt = addedAt
+        self.sortOrder = sortOrder
     }
 }
 
@@ -251,59 +266,6 @@ public struct WatchProgress: Hashable, Sendable {
     public var progressFraction: Double {
         guard durationSeconds > 0 else { return 0 }
         return min(max(positionSeconds / durationSeconds, 0), 1)
-    }
-}
-
-public enum DownloadStatus: String, Codable, Sendable {
-    case queued
-    case downloading
-    case paused
-    case completed
-    case failed
-}
-
-public struct DownloadItem: Identifiable, Hashable, Sendable {
-    public let id: UUID
-    public let playlistId: UUID
-    public let contentId: String
-    public let title: String
-    public let sourceURL: URL
-    public var localFilePath: String?
-    public var bytesDownloaded: Int64
-    public var totalBytes: Int64?
-    public var status: DownloadStatus
-    public var retryCount: Int
-    public var errorMessage: String?
-
-    public init(
-        id: UUID = UUID(),
-        playlistId: UUID,
-        contentId: String,
-        title: String,
-        sourceURL: URL,
-        localFilePath: String? = nil,
-        bytesDownloaded: Int64 = 0,
-        totalBytes: Int64? = nil,
-        status: DownloadStatus = .queued,
-        retryCount: Int = 0,
-        errorMessage: String? = nil
-    ) {
-        self.id = id
-        self.playlistId = playlistId
-        self.contentId = contentId
-        self.title = title
-        self.sourceURL = sourceURL
-        self.localFilePath = localFilePath
-        self.bytesDownloaded = bytesDownloaded
-        self.totalBytes = totalBytes
-        self.status = status
-        self.retryCount = retryCount
-        self.errorMessage = errorMessage
-    }
-
-    public var progressFraction: Double {
-        guard let totalBytes, totalBytes > 0 else { return 0 }
-        return min(max(Double(bytesDownloaded) / Double(totalBytes), 0), 1)
     }
 }
 

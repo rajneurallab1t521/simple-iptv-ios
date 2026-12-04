@@ -97,9 +97,10 @@ public struct XtreamLiveStreamDTO: Decodable, Sendable {
     public let streamIcon: String?
     public let epgChannelId: String?
     public let categoryId: FlexibleString?
+    public let added: FlexibleString?
 
     enum CodingKeys: String, CodingKey {
-        case num, name
+        case num, name, added
         case streamId = "stream_id"
         case streamIcon = "stream_icon"
         case epgChannelId = "epg_channel_id"
@@ -116,9 +117,10 @@ public struct XtreamVODStreamDTO: Decodable, Sendable {
     public let plot: String?
     public let genre: String?
     public let releaseDate: String?
+    public let added: FlexibleString?
 
     enum CodingKeys: String, CodingKey {
-        case name, plot, genre
+        case name, plot, genre, added
         case streamId = "stream_id"
         case streamIcon = "stream_icon"
         case categoryId = "category_id"
@@ -135,12 +137,14 @@ public struct XtreamSeriesDTO: Decodable, Sendable {
     public let genre: String?
     public let releaseDate: String?
     public let categoryId: FlexibleString?
+    public let lastModified: FlexibleString?
 
     enum CodingKeys: String, CodingKey {
         case name, cover, plot, genre
         case seriesId = "series_id"
         case releaseDate = "releaseDate"
         case categoryId = "category_id"
+        case lastModified = "last_modified"
     }
 }
 

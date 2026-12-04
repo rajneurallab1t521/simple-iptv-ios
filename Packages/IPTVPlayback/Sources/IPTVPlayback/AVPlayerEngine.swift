@@ -46,6 +46,9 @@ public final class AVPlayerEngine: PlaybackEngine {
     private let maxRetries = 3
     private var didApplyInitialResume = false
 
+    /// Optional hook invoked before transitioning to `.failed`. Return `true` to handle fallback externally.
+    public var onFailure: ((AppError) -> Bool)?
+
     public init() {
         configureAudioSession()
     }
@@ -232,6 +235,9 @@ public final class AVPlayerEngine: PlaybackEngine {
             retryCount += 1
             cleanupObservers()
             startPlayback(for: request)
+            return
+        }
+        if let onFailure, onFailure(classified) {
             return
         }
         state = .failed(classified)

@@ -11,20 +11,17 @@ public protocol CredentialStore: Sendable {
 public struct AppPreferences: Equatable, Sendable {
     public var defaultPlaylistId: UUID?
     public var seekIncrementSeconds: Int
-    public var wifiOnlyDownloads: Bool
     public var autoplayNextEpisode: Bool
     public var epgRefreshIntervalHours: Int
 
     public init(
         defaultPlaylistId: UUID? = nil,
         seekIncrementSeconds: Int = 10,
-        wifiOnlyDownloads: Bool = true,
         autoplayNextEpisode: Bool = true,
         epgRefreshIntervalHours: Int = 24
     ) {
         self.defaultPlaylistId = defaultPlaylistId
         self.seekIncrementSeconds = seekIncrementSeconds
-        self.wifiOnlyDownloads = wifiOnlyDownloads
         self.autoplayNextEpisode = autoplayNextEpisode
         self.epgRefreshIntervalHours = epgRefreshIntervalHours
     }
@@ -38,7 +35,6 @@ public protocol PreferencesStore: Sendable {
 public protocol PlaylistRepository: Sendable {
     func fetchPlaylists() async throws -> [Playlist]
     func savePlaylist(_ playlist: Playlist) async throws
-    func setAllowVodDownloads(_ allowed: Bool, playlistId: UUID) async throws
     func deletePlaylist(id: UUID) async throws
 }
 
@@ -73,10 +69,4 @@ public protocol UserActivityRepository: Sendable {
 public protocol EPGRepository: Sendable {
     func replaceEPG(playlistId: UUID, channels: [EPGChannel], programs: [EPGProgram]) async throws
     func fetchCurrentAndNextPrograms(playlistId: UUID, channelId: String, at date: Date) async throws -> (current: EPGProgram?, next: EPGProgram?)
-}
-
-public protocol DownloadRepository: Sendable {
-    func fetchDownloads() async throws -> [DownloadItem]
-    func upsertDownload(_ item: DownloadItem) async throws
-    func deleteDownload(id: UUID) async throws
 }

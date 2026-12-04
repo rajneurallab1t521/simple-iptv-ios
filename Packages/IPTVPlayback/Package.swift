@@ -14,14 +14,16 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../IPTVCore"),
-        .package(path: "../IPTVDomain")
+        .package(path: "../IPTVDomain"),
+        .package(url: "https://github.com/showbie/MobileVLCKit-SPM.git", exact: "3.7.3")
     ],
     targets: [
         .target(
             name: "IPTVPlayback",
             dependencies: [
                 .product(name: "IPTVCore", package: "IPTVCore"),
-                .product(name: "IPTVDomain", package: "IPTVDomain")
+                .product(name: "IPTVDomain", package: "IPTVDomain"),
+                .product(name: "MobileVLCKit", package: "MobileVLCKit-SPM")
             ],
             path: "Sources/IPTVPlayback"
         )

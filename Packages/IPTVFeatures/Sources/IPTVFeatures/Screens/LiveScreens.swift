@@ -286,6 +286,18 @@ public struct MoviesScreen: View {
         .background(IPTVTheme.Colors.background.ignoresSafeArea())
         .navigationTitle("Movies")
         .searchable(text: $searchText, prompt: "Search movies")
+        .toolbar {
+            if let playlist = viewModel.selectedPlaylist {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await viewModel.refreshPlaylist(playlist) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Refresh Movies")
+                }
+            }
+        }
         .sheet(item: $selectedMovie) { movie in
             MovieDetailSheet(movie: movie, viewModel: viewModel)
         }
@@ -326,18 +338,6 @@ private struct MovieDetailSheet: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(IPTVTheme.Colors.accent)
-
-                        if viewModel.selectedPlaylist?.allowVodDownloads == true {
-                            Button {
-                                Task {
-                                    await viewModel.enqueueMovieDownload(movie)
-                                    dismiss()
-                                }
-                            } label: {
-                                Label("Download", systemImage: "arrow.down.circle")
-                            }
-                            .buttonStyle(.bordered)
-                        }
                     }
                 }
                 .padding()
@@ -391,6 +391,18 @@ public struct SeriesScreen: View {
         .background(IPTVTheme.Colors.background.ignoresSafeArea())
         .navigationTitle("Series")
         .searchable(text: $searchText, prompt: "Search series")
+        .toolbar {
+            if let playlist = viewModel.selectedPlaylist {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await viewModel.refreshPlaylist(playlist) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Refresh Series")
+                }
+            }
+        }
         .sheet(item: $selectedSeries) { series in
             SeriesDetailSheet(series: series, viewModel: viewModel)
         }
@@ -463,50 +475,50 @@ private struct SeriesDetailSheet: View {
 public struct SettingsScreen: View {
     @Bindable var viewModel: AppCoordinatorViewModel
     let onAddPlaylist: () -> Void
+    @State private var editingPlaylist: Playlist?
 
     public var body: some View {
         Form {
             Section("Playlists") {
                 ForEach(viewModel.playlists) { playlist in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Button {
-                                Task { await viewModel.selectPlaylist(playlist) }
-                            } label: {
-                                HStack {
-                                    Text(playlist.displayName)
-                                        .fontWeight(playlist.id == viewModel.selectedPlaylist?.id ? .semibold : .regular)
-                                    if playlist.id == viewModel.selectedPlaylist?.id {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(IPTVTheme.Colors.accent)
-                                    }
+                    HStack {
+                        Button {
+                            Task { await viewModel.selectPlaylist(playlist) }
+                        } label: {
+                            HStack {
+                                Text(playlist.displayName)
+                                    .fontWeight(playlist.id == viewModel.selectedPlaylist?.id ? .semibold : .regular)
+                                if playlist.id == viewModel.selectedPlaylist?.id {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(IPTVTheme.Colors.accent)
                                 }
                             }
-                            .buttonStyle(.plain)
-
-                            Spacer()
-
-                            Button {
-                                Task { await viewModel.refreshPlaylist(playlist) }
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Refresh \(playlist.displayName)")
                         }
+                        .buttonStyle(.plain)
 
-                        Toggle(
-                            "Authorize Offline VOD Downloads",
-                            isOn: Binding(
-                                get: { playlist.allowVodDownloads },
-                                set: { allowed in
-                                    Task { await viewModel.setAllowVodDownloads(allowed, for: playlist) }
-                                }
-                            )
-                        )
-                        .font(.caption)
+                        Spacer()
+
+                        Button {
+                            editingPlaylist = playlist
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Edit \(playlist.displayName)")
+
+                        Button {
+                            Task { await viewModel.refreshPlaylist(playlist) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Refresh \(playlist.displayName)")
                     }
                     .swipeActions {
+                        Button("Edit") {
+                            editingPlaylist = playlist
+                        }
+                        .tint(IPTVTheme.Colors.accent)
                         Button("Delete", role: .destructive) {
                             Task { await viewModel.deletePlaylist(playlist) }
                         }
@@ -516,47 +528,7 @@ public struct SettingsScreen: View {
                 Button("Add Playlist Source", action: onAddPlaylist)
             }
 
-            Section("Offline VOD Downloads (\(viewModel.downloads.count))") {
-                if viewModel.downloads.isEmpty {
-                    Text("No queued or offline VOD downloads.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(viewModel.downloads) { item in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(item.title)
-                                Text(item.status.rawValue.capitalized)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if item.status == .completed {
-                                Button("Play") {
-                                    viewModel.playOfflineDownload(item)
-                                }
-                                .buttonStyle(.bordered)
-                            } else if item.status == .downloading || item.status == .queued {
-                                Button("Pause") {
-                                    Task { await viewModel.pauseDownload(id: item.id) }
-                                }
-                                .buttonStyle(.bordered)
-                            } else {
-                                Button("Resume") {
-                                    Task { await viewModel.resumeDownload(id: item.id) }
-                                }
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                        .swipeActions {
-                            Button("Delete", role: .destructive) {
-                                Task { await viewModel.deleteDownload(id: item.id) }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Section("Playback & Storage Preferences") {
+            Section("Playback Preferences") {
                 Picker(
                     "Seek Interval",
                     selection: Binding(
@@ -573,18 +545,6 @@ public struct SettingsScreen: View {
                     Text("60 seconds").tag(60)
                 }
 
-                Toggle(
-                    "Download over Wi-Fi only",
-                    isOn: Binding(
-                        get: { viewModel.preferences.wifiOnlyDownloads },
-                        set: { newVal in
-                            var updated = viewModel.preferences
-                            updated.wifiOnlyDownloads = newVal
-                            Task { await viewModel.updatePreferences(updated) }
-                        }
-                    )
-                )
-
                 Button("Clear Playback History", role: .destructive) {
                     Task { await viewModel.clearHistory() }
                 }
@@ -598,6 +558,91 @@ public struct SettingsScreen: View {
         .scrollContentBackground(.hidden)
         .background(IPTVTheme.Colors.background.ignoresSafeArea())
         .navigationTitle("Settings")
+        .sheet(item: $editingPlaylist) { playlist in
+            EditPlaylistSheet(playlist: playlist, viewModel: viewModel)
+        }
+    }
+}
+
+private struct EditPlaylistSheet: View {
+    let playlist: Playlist
+    @Bindable var viewModel: AppCoordinatorViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var displayName: String
+    @State private var urlText = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var isLoadingSecret = true
+
+    init(playlist: Playlist, viewModel: AppCoordinatorViewModel) {
+        self.playlist = playlist
+        self.viewModel = viewModel
+        _displayName = State(initialValue: playlist.displayName)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Playlist") {
+                    TextField("Display Name", text: $displayName)
+                    if playlist.sourceType == .m3uURL {
+                        TextField("Playlist URL (https:// or http://)", text: $urlText)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } else if playlist.sourceType == .xtream {
+                        TextField("Server URL (https:// or http://)", text: $urlText)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        TextField("Username", text: $username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Password", text: $password)
+                    }
+                }
+            }
+            .navigationTitle("Edit Playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        Task {
+                            let ok = await viewModel.updatePlaylist(
+                                playlist,
+                                displayName: displayName,
+                                sourceURLString: urlText,
+                                username: username,
+                                password: password
+                            )
+                            if ok {
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(isLoadingSecret || viewModel.isBusy || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .task {
+                if let secret = await viewModel.loadPlaylistSecret(for: playlist) {
+                    switch secret {
+                    case .m3uURL(let url):
+                        urlText = url.absoluteString
+                    case .xtream(let serverURL, let user, let pass):
+                        urlText = serverURL.absoluteString
+                        username = user
+                        password = pass
+                    case .m3uLocal:
+                        break
+                    }
+                }
+                isLoadingSecret = false
+            }
+        }
     }
 }
 

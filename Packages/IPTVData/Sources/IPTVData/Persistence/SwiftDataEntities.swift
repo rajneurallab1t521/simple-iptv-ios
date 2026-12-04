@@ -17,8 +17,7 @@ public enum SimpleIPTVSchemaV1: VersionedSchema {
             EPGProgramEntity.self,
             FavoriteEntity.self,
             WatchProgressEntity.self,
-            PlaybackHistoryEntity.self,
-            DownloadItemEntity.self
+            PlaybackHistoryEntity.self
         ]
     }
 }
@@ -41,7 +40,6 @@ public final class PlaylistEntity {
     /// Opaque Keychain key reference only. Never store raw passwords or tokenized URLs here.
     public var credentialRefKey: String
     public var epgURLString: String?
-    public var allowVodDownloads: Bool
     public var statusRaw: String
     public var lastRefreshAt: Date?
     public var createdAt: Date
@@ -53,7 +51,6 @@ public final class PlaylistEntity {
         sourceTypeRaw: String,
         credentialRefKey: String,
         epgURLString: String? = nil,
-        allowVodDownloads: Bool = false,
         statusRaw: String,
         lastRefreshAt: Date? = nil,
         createdAt: Date,
@@ -64,7 +61,6 @@ public final class PlaylistEntity {
         self.sourceTypeRaw = sourceTypeRaw
         self.credentialRefKey = credentialRefKey
         self.epgURLString = epgURLString
-        self.allowVodDownloads = allowVodDownloads
         self.statusRaw = statusRaw
         self.lastRefreshAt = lastRefreshAt
         self.createdAt = createdAt
@@ -78,7 +74,6 @@ public final class PlaylistEntity {
             sourceType: PlaylistSourceType(rawValue: sourceTypeRaw) ?? .m3uURL,
             credentialRef: PlaylistCredentialReference(key: credentialRefKey),
             epgURL: epgURLString.flatMap(URL.init(string:)),
-            allowVodDownloads: allowVodDownloads,
             status: PlaylistStatus(rawValue: statusRaw) ?? .needsAttention,
             lastRefreshAt: lastRefreshAt,
             createdAt: createdAt,
@@ -126,6 +121,8 @@ public final class ChannelEntity {
     public var categoryName: String
     public var tvgId: String?
     public var number: Int?
+    public var addedAt: Date?
+    public var sortOrder: Int = 0
 
     public init(
         id: String,
@@ -137,7 +134,9 @@ public final class ChannelEntity {
         categoryId: String,
         categoryName: String,
         tvgId: String? = nil,
-        number: Int? = nil
+        number: Int? = nil,
+        addedAt: Date? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.playlistId = playlistId
@@ -149,6 +148,8 @@ public final class ChannelEntity {
         self.categoryName = categoryName
         self.tvgId = tvgId
         self.number = number
+        self.addedAt = addedAt
+        self.sortOrder = sortOrder
     }
 
     public func toDomain() -> Channel? {
@@ -163,7 +164,9 @@ public final class ChannelEntity {
             categoryId: categoryId,
             categoryName: categoryName,
             tvgId: tvgId,
-            number: number
+            number: number,
+            addedAt: addedAt,
+            sortOrder: sortOrder
         )
     }
 }
@@ -182,6 +185,8 @@ public final class MovieEntity {
     public var year: String?
     public var genre: String?
     public var durationSeconds: Int?
+    public var addedAt: Date?
+    public var sortOrder: Int = 0
 
     public init(
         id: String,
@@ -195,7 +200,9 @@ public final class MovieEntity {
         plot: String? = nil,
         year: String? = nil,
         genre: String? = nil,
-        durationSeconds: Int? = nil
+        durationSeconds: Int? = nil,
+        addedAt: Date? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.playlistId = playlistId
@@ -209,6 +216,8 @@ public final class MovieEntity {
         self.year = year
         self.genre = genre
         self.durationSeconds = durationSeconds
+        self.addedAt = addedAt
+        self.sortOrder = sortOrder
     }
 
     public func toDomain() -> Movie? {
@@ -225,7 +234,9 @@ public final class MovieEntity {
             plot: plot,
             year: year,
             genre: genre,
-            durationSeconds: durationSeconds
+            durationSeconds: durationSeconds,
+            addedAt: addedAt,
+            sortOrder: sortOrder
         )
     }
 }
@@ -242,6 +253,8 @@ public final class SeriesEntity {
     public var plot: String?
     public var year: String?
     public var genre: String?
+    public var addedAt: Date?
+    public var sortOrder: Int = 0
 
     public init(
         id: String,
@@ -253,7 +266,9 @@ public final class SeriesEntity {
         categoryName: String,
         plot: String? = nil,
         year: String? = nil,
-        genre: String? = nil
+        genre: String? = nil,
+        addedAt: Date? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.playlistId = playlistId
@@ -265,6 +280,8 @@ public final class SeriesEntity {
         self.plot = plot
         self.year = year
         self.genre = genre
+        self.addedAt = addedAt
+        self.sortOrder = sortOrder
     }
 
     public func toDomain() -> Series {
@@ -278,7 +295,9 @@ public final class SeriesEntity {
             categoryName: categoryName,
             plot: plot,
             year: year,
-            genre: genre
+            genre: genre,
+            addedAt: addedAt,
+            sortOrder: sortOrder
         )
     }
 }
@@ -474,64 +493,6 @@ public final class PlaybackHistoryEntity {
             contentId: contentId,
             title: title,
             playedAt: playedAt
-        )
-    }
-}
-
-@Model
-public final class DownloadItemEntity {
-    @Attribute(.unique) public var id: UUID
-    public var playlistId: UUID
-    public var contentId: String
-    public var title: String
-    public var sourceURLString: String
-    public var localFilePath: String?
-    public var bytesDownloaded: Int64
-    public var totalBytes: Int64?
-    public var statusRaw: String
-    public var retryCount: Int
-    public var errorMessage: String?
-
-    public init(
-        id: UUID,
-        playlistId: UUID,
-        contentId: String,
-        title: String,
-        sourceURLString: String,
-        localFilePath: String? = nil,
-        bytesDownloaded: Int64 = 0,
-        totalBytes: Int64? = nil,
-        statusRaw: String,
-        retryCount: Int = 0,
-        errorMessage: String? = nil
-    ) {
-        self.id = id
-        self.playlistId = playlistId
-        self.contentId = contentId
-        self.title = title
-        self.sourceURLString = sourceURLString
-        self.localFilePath = localFilePath
-        self.bytesDownloaded = bytesDownloaded
-        self.totalBytes = totalBytes
-        self.statusRaw = statusRaw
-        self.retryCount = retryCount
-        self.errorMessage = errorMessage
-    }
-
-    public func toDomain() -> DownloadItem? {
-        guard let url = URL(string: sourceURLString) else { return nil }
-        return DownloadItem(
-            id: id,
-            playlistId: playlistId,
-            contentId: contentId,
-            title: title,
-            sourceURL: url,
-            localFilePath: localFilePath,
-            bytesDownloaded: bytesDownloaded,
-            totalBytes: totalBytes,
-            status: DownloadStatus(rawValue: statusRaw) ?? .queued,
-            retryCount: retryCount,
-            errorMessage: errorMessage
         )
     }
 }

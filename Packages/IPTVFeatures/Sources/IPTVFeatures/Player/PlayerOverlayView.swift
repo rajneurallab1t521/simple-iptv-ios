@@ -42,6 +42,25 @@ private final class PlayerContainerUIView: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
+private struct VLCPlayerSurfaceView: UIViewRepresentable {
+    let engine: VLCPlayerEngine
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        engine.attachDrawable(view)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        engine.attachDrawable(uiView)
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
+        // Drawable is cleared when engine stops; avoid retaining stale UIView.
+    }
+}
+
 private struct AirPlayRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
@@ -60,8 +79,22 @@ public struct PlayerOverlayView: View {
     @State private var showControls = true
     @State private var isLocked = false
     @State private var showTrackSheet = false
+    @State private var controlsInteractionToken = 0
     @State private var audioTracks: [MediaTrackOption] = []
     @State private var subtitleTracks: [MediaTrackOption] = []
+
+    private var autoHideTaskKey: String {
+        "\(showControls)-\(String(describing: viewModel.playerEngine.state))-\(showTrackSheet)-\(controlsInteractionToken)"
+    }
+
+    private var shouldShowCenterTransport: Bool {
+        switch viewModel.playerEngine.state {
+        case .loading, .failed:
+            return false
+        default:
+            return true
+        }
+    }
 
     public init(viewModel: AppCoordinatorViewModel) {
         self.viewModel = viewModel
@@ -72,8 +105,13 @@ public struct PlayerOverlayView: View {
             Color.black.ignoresSafeArea()
 
             #if os(iOS)
-            AVPlayerSurfaceView(player: viewModel.playerEngine.player, aspectMode: aspectMode)
-                .ignoresSafeArea()
+            if viewModel.playerEngine.activeBackend == .vlc {
+                VLCPlayerSurfaceView(engine: viewModel.playerEngine.vlcEngine)
+                    .ignoresSafeArea()
+            } else {
+                AVPlayerSurfaceView(player: viewModel.playerEngine.avPlayer, aspectMode: aspectMode)
+                    .ignoresSafeArea()
+            }
             #endif
 
             if case .loading = viewModel.playerEngine.state {
@@ -103,6 +141,21 @@ public struct PlayerOverlayView: View {
         .onTapGesture {
             withAnimation(.easeInOut(duration: 0.2)) {
                 showControls.toggle()
+            }
+            if showControls {
+                controlsInteractionToken += 1
+            }
+        }
+        .task(id: autoHideTaskKey) {
+            guard showControls,
+                  viewModel.playerEngine.state == .playing,
+                  !showTrackSheet else { return }
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled,
+                  viewModel.playerEngine.state == .playing,
+                  !showTrackSheet else { return }
+            withAnimation(.easeInOut(duration: 0.25)) {
+                showControls = false
             }
         }
         .sheet(isPresented: $showTrackSheet) {
@@ -202,11 +255,12 @@ public struct PlayerOverlayView: View {
 
             Spacer()
 
-            if !isLocked {
+            if !isLocked && shouldShowCenterTransport {
                 // Center transport controls
                 HStack(spacing: IPTVTheme.Spacing.xl) {
                     if viewModel.activePlaybackRequest?.contentType != .live {
                         Button {
+                            controlsInteractionToken += 1
                             viewModel.playerEngine.seekBy(deltaSeconds: -Double(viewModel.preferences.seekIncrementSeconds))
                         } label: {
                             Image(systemName: "gobackward.\(viewModel.preferences.seekIncrementSeconds)")
@@ -217,6 +271,7 @@ public struct PlayerOverlayView: View {
                     }
 
                     Button {
+                        controlsInteractionToken += 1
                         viewModel.playerEngine.togglePlayPause()
                     } label: {
                         Image(systemName: viewModel.playerEngine.state == .playing ? "pause.circle.fill" : "play.circle.fill")
@@ -227,6 +282,7 @@ public struct PlayerOverlayView: View {
 
                     if viewModel.activePlaybackRequest?.contentType != .live {
                         Button {
+                            controlsInteractionToken += 1
                             viewModel.playerEngine.seekBy(deltaSeconds: Double(viewModel.preferences.seekIncrementSeconds))
                         } label: {
                             Image(systemName: "goforward.\(viewModel.preferences.seekIncrementSeconds)")

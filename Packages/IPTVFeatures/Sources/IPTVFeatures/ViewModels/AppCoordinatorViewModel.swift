@@ -22,7 +22,6 @@ public final class AppCoordinatorViewModel {
     public private(set) var favoriteIds: Set<String> = []
     public private(set) var watchProgressByContentId: [String: WatchProgress] = [:]
     public private(set) var historyEntries: [PlaybackHistoryEntry] = []
-    public private(set) var downloads: [DownloadItem] = []
 
     public private(set) var isBusy = false
     public var activeError: AppError?
@@ -35,47 +34,42 @@ public final class AppCoordinatorViewModel {
     public private(set) var isParentalPinSet = false
     public private(set) var currentProgramByChannelId: [String: String] = [:]
 
-    public let playerEngine: AVPlayerEngine
+    public let playerEngine: HybridPlaybackEngine
     public let parentalControlService: ParentalControlService
 
     private let playlistRepository: any PlaylistRepository
     private let catalogueRepository: any CatalogueRepository
     private let userActivityRepository: any UserActivityRepository
     private let epgRepository: any EPGRepository
-    private let downloadRepository: any DownloadRepository
     private let credentialStore: any CredentialStore
     private let preferencesStore: any PreferencesStore
     private let m3uImporter: M3uPlaylistImporter
     private let xtreamImporter: XtreamPlaylistImporter
     private let epgSyncService: EPGSyncService
-    private let downloadCoordinator: VodDownloadCoordinator
+    private var didAutoRefreshLegacyDates = false
 
     public init(
         playlistRepository: any PlaylistRepository,
         catalogueRepository: any CatalogueRepository,
         userActivityRepository: any UserActivityRepository,
         epgRepository: any EPGRepository,
-        downloadRepository: any DownloadRepository,
         credentialStore: any CredentialStore,
         preferencesStore: any PreferencesStore,
         m3uImporter: M3uPlaylistImporter,
         xtreamImporter: XtreamPlaylistImporter,
         epgSyncService: EPGSyncService,
-        downloadCoordinator: VodDownloadCoordinator,
-        playerEngine: AVPlayerEngine,
+        playerEngine: HybridPlaybackEngine,
         parentalControlService: ParentalControlService = ParentalControlService()
     ) {
         self.playlistRepository = playlistRepository
         self.catalogueRepository = catalogueRepository
         self.userActivityRepository = userActivityRepository
         self.epgRepository = epgRepository
-        self.downloadRepository = downloadRepository
         self.credentialStore = credentialStore
         self.preferencesStore = preferencesStore
         self.m3uImporter = m3uImporter
         self.xtreamImporter = xtreamImporter
         self.epgSyncService = epgSyncService
-        self.downloadCoordinator = downloadCoordinator
         self.playerEngine = playerEngine
         self.parentalControlService = parentalControlService
     }
@@ -99,10 +93,17 @@ public final class AppCoordinatorViewModel {
             }
             if let active = selectedPlaylist {
                 await loadCatalogue(for: active.id)
+                if !didAutoRefreshLegacyDates,
+                   active.sourceType == .xtream,
+                   !movies.isEmpty,
+                   movies.allSatisfy({ $0.addedAt == nil }) {
+                    didAutoRefreshLegacyDates = true
+                    await refreshPlaylist(active)
+                    return
+                }
             } else {
                 clearInMemoryCatalogue()
             }
-            downloads = try await downloadRepository.fetchDownloads()
             historyEntries = try await userActivityRepository.fetchHistory(limit: 30)
             let allProgress = try await userActivityRepository.fetchAllWatchProgress()
             watchProgressByContentId = Dictionary(uniqueKeysWithValues: allProgress.map { ($0.contentId, $0) })
@@ -215,12 +216,70 @@ public final class AppCoordinatorViewModel {
         }
     }
 
-    public func setAllowVodDownloads(_ allowed: Bool, for playlist: Playlist) async {
+    public func loadPlaylistSecret(for playlist: Playlist) async -> PlaylistSecret? {
+        try? await credentialStore.loadSecret(for: playlist.credentialRef)
+    }
+
+    public func updatePlaylist(
+        _ playlist: Playlist,
+        displayName: String,
+        sourceURLString: String,
+        username: String,
+        password: String
+    ) async -> Bool {
+        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            activeError = .invalidURL("Playlist name cannot be empty.")
+            return false
+        }
+
+        isBusy = true
+        defer { isBusy = false }
+
         do {
-            try await playlistRepository.setAllowVodDownloads(allowed, playlistId: playlist.id)
-            await reloadAll()
+            var updated = playlist
+            updated.displayName = trimmedName
+            updated.updatedAt = Date()
+
+            switch playlist.sourceType {
+            case .m3uURL:
+                let url = try validatedHTTPOrHTTPSURL(sourceURLString)
+                try await credentialStore.saveSecret(.m3uURL(url: url), for: playlist.credentialRef)
+                try await playlistRepository.savePlaylist(updated)
+                await refreshPlaylist(updated)
+            case .xtream:
+                let url = try validatedHTTPOrHTTPSURL(sourceURLString)
+                let trimmedUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedUser.isEmpty, !password.isEmpty else {
+                    activeError = .authenticationFailed
+                    return false
+                }
+                try await credentialStore.saveSecret(
+                    .xtream(serverURL: url, username: trimmedUser, password: password),
+                    for: playlist.credentialRef
+                )
+                try await playlistRepository.savePlaylist(updated)
+                await refreshPlaylist(updated)
+            case .m3uLocal:
+                try await playlistRepository.savePlaylist(updated)
+                await reloadAll()
+            }
+            return true
+        } catch let appErr as AppError {
+            activeError = appErr
+            return false
         } catch {
-            activeError = .storageError("Could not update download authorization.")
+            activeError = .unknown(LogRedactor.redact(message: error.localizedDescription))
+            return false
+        }
+    }
+
+    private func validatedHTTPOrHTTPSURL(_ raw: String) throws -> URL {
+        switch URLValidator.validateNetworkURL(raw) {
+        case .success(.validHTTPS(let url)), .success(.validInsecureHTTP(let url)):
+            return url
+        case .failure(let error):
+            throw error
         }
     }
 
@@ -338,21 +397,6 @@ public final class AppCoordinatorViewModel {
         startPlayback(req, categoryName: series.categoryName)
     }
 
-    public func playOfflineDownload(_ item: DownloadItem) {
-        guard let path = item.localFilePath else { return }
-        let fileURL = URL(fileURLWithPath: path)
-        let req = PlaybackRequest(
-            playlistId: item.playlistId,
-            contentId: item.contentId,
-            contentType: .movie,
-            title: item.title,
-            subtitle: "Offline Library",
-            streamURL: fileURL,
-            resumePositionSeconds: watchProgressByContentId[item.contentId]?.positionSeconds
-        )
-        startPlayback(req)
-    }
-
     private func startPlayback(_ request: PlaybackRequest, categoryName: String? = nil) {
         if isParentalPinSet, let categoryName, lockedCategories.contains(categoryName) {
             pendingLockedPlaybackRequest = request
@@ -416,41 +460,7 @@ public final class AppCoordinatorViewModel {
         activePlaybackRequest = nil
     }
 
-    // MARK: - Downloads & Preferences
-
-    public func enqueueMovieDownload(_ movie: Movie) async {
-        guard let playlist = playlists.first(where: { $0.id == movie.playlistId }) else { return }
-        do {
-            _ = try await downloadCoordinator.enqueue(
-                playlist: playlist,
-                contentType: .movie,
-                contentId: movie.id,
-                title: movie.name,
-                sourceURL: movie.streamURL
-            )
-            downloads = try await downloadRepository.fetchDownloads()
-            statusBanner = "Queued download: \(movie.name)"
-        } catch let appErr as AppError {
-            activeError = appErr
-        } catch {
-            activeError = .storageError("Could not start download.")
-        }
-    }
-
-    public func pauseDownload(id: UUID) async {
-        try? await downloadCoordinator.pause(id: id)
-        downloads = (try? await downloadRepository.fetchDownloads()) ?? downloads
-    }
-
-    public func resumeDownload(id: UUID) async {
-        try? await downloadCoordinator.resume(id: id)
-        downloads = (try? await downloadRepository.fetchDownloads()) ?? downloads
-    }
-
-    public func deleteDownload(id: UUID) async {
-        try? await downloadCoordinator.delete(id: id)
-        downloads = (try? await downloadRepository.fetchDownloads()) ?? downloads
-    }
+    // MARK: - Preferences
 
     public func updatePreferences(_ updated: AppPreferences) async {
         preferences = updated

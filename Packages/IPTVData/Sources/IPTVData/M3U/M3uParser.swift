@@ -206,7 +206,8 @@ public struct M3uParser: Sendable {
                 categoryId: categoryId,
                 categoryName: groupName,
                 tvgId: meta.tvgId,
-                number: meta.channelNumber
+                number: meta.channelNumber,
+                sortOrder: channels.count
             )
             channels.append(channel)
         }

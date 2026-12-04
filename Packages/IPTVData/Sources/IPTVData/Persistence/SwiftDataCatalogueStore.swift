@@ -8,8 +8,7 @@ public actor SwiftDataCatalogueStore:
     PlaylistRepository,
     CatalogueRepository,
     UserActivityRepository,
-    EPGRepository,
-    DownloadRepository
+    EPGRepository
 {
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
         let schema = Schema(versionedSchema: SimpleIPTVSchemaV1.self)
@@ -36,7 +35,6 @@ public actor SwiftDataCatalogueStore:
             existing.sourceTypeRaw = playlist.sourceType.rawValue
             existing.credentialRefKey = playlist.credentialRef.key
             existing.epgURLString = playlist.epgURL?.absoluteString
-            existing.allowVodDownloads = playlist.allowVodDownloads
             existing.statusRaw = playlist.status.rawValue
             existing.lastRefreshAt = playlist.lastRefreshAt
             existing.updatedAt = playlist.updatedAt
@@ -47,7 +45,6 @@ public actor SwiftDataCatalogueStore:
                 sourceTypeRaw: playlist.sourceType.rawValue,
                 credentialRefKey: playlist.credentialRef.key,
                 epgURLString: playlist.epgURL?.absoluteString,
-                allowVodDownloads: playlist.allowVodDownloads,
                 statusRaw: playlist.status.rawValue,
                 lastRefreshAt: playlist.lastRefreshAt,
                 createdAt: playlist.createdAt,
@@ -56,15 +53,6 @@ public actor SwiftDataCatalogueStore:
             modelContext.insert(entity)
         }
         try modelContext.save()
-    }
-
-    public func setAllowVodDownloads(_ allowed: Bool, playlistId: UUID) async throws {
-        let descriptor = FetchDescriptor<PlaylistEntity>(predicate: #Predicate { $0.id == playlistId })
-        if let existing = try modelContext.fetch(descriptor).first {
-            existing.allowVodDownloads = allowed
-            existing.updatedAt = Date()
-            try modelContext.save()
-        }
     }
 
     public func deletePlaylist(id: UUID) async throws {
@@ -118,7 +106,9 @@ public actor SwiftDataCatalogueStore:
                     categoryId: channel.categoryId,
                     categoryName: channel.categoryName,
                     tvgId: channel.tvgId,
-                    number: channel.number
+                    number: channel.number,
+                    addedAt: channel.addedAt,
+                    sortOrder: channel.sortOrder
                 )
             )
         }
@@ -137,7 +127,9 @@ public actor SwiftDataCatalogueStore:
                     plot: movie.plot,
                     year: movie.year,
                     genre: movie.genre,
-                    durationSeconds: movie.durationSeconds
+                    durationSeconds: movie.durationSeconds,
+                    addedAt: movie.addedAt,
+                    sortOrder: movie.sortOrder
                 )
             )
         }
@@ -154,7 +146,9 @@ public actor SwiftDataCatalogueStore:
                     categoryName: item.categoryName,
                     plot: item.plot,
                     year: item.year,
-                    genre: item.genre
+                    genre: item.genre,
+                    addedAt: item.addedAt,
+                    sortOrder: item.sortOrder
                 )
             )
         }
@@ -173,8 +167,7 @@ public actor SwiftDataCatalogueStore:
 
     public func fetchChannels(playlistId: UUID, categoryId: String?, query: String?) async throws -> [Channel] {
         let descriptor = FetchDescriptor<ChannelEntity>(
-            predicate: #Predicate { $0.playlistId == playlistId },
-            sortBy: [SortDescriptor(\.number), SortDescriptor(\.name)]
+            predicate: #Predicate { $0.playlistId == playlistId }
         )
         let trimmedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return try modelContext.fetch(descriptor)
@@ -184,12 +177,12 @@ public actor SwiftDataCatalogueStore:
                 let matchesQuery = trimmedQuery.isEmpty || channel.name.localizedCaseInsensitiveContains(trimmedQuery)
                 return matchesCat && matchesQuery
             }
+            .sorted { Self.isMoreRecent($0.addedAt, $0.providerId, $0.sortOrder, $0.name, than: $1.addedAt, $1.providerId, $1.sortOrder, $1.name) }
     }
 
     public func fetchMovies(playlistId: UUID, categoryId: String?, query: String?) async throws -> [Movie] {
         let descriptor = FetchDescriptor<MovieEntity>(
-            predicate: #Predicate { $0.playlistId == playlistId },
-            sortBy: [SortDescriptor(\.name)]
+            predicate: #Predicate { $0.playlistId == playlistId }
         )
         let trimmedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return try modelContext.fetch(descriptor)
@@ -199,12 +192,12 @@ public actor SwiftDataCatalogueStore:
                 let matchesQuery = trimmedQuery.isEmpty || movie.name.localizedCaseInsensitiveContains(trimmedQuery)
                 return matchesCat && matchesQuery
             }
+            .sorted { Self.isMoreRecent($0.addedAt, $0.providerId, $0.sortOrder, $0.name, than: $1.addedAt, $1.providerId, $1.sortOrder, $1.name) }
     }
 
     public func fetchSeries(playlistId: UUID, categoryId: String?, query: String?) async throws -> [Series] {
         let descriptor = FetchDescriptor<SeriesEntity>(
-            predicate: #Predicate { $0.playlistId == playlistId },
-            sortBy: [SortDescriptor(\.name)]
+            predicate: #Predicate { $0.playlistId == playlistId }
         )
         let trimmedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return try modelContext.fetch(descriptor)
@@ -214,6 +207,35 @@ public actor SwiftDataCatalogueStore:
                 let matchesQuery = trimmedQuery.isEmpty || item.name.localizedCaseInsensitiveContains(trimmedQuery)
                 return matchesCat && matchesQuery
             }
+            .sorted { Self.isMoreRecent($0.addedAt, $0.providerId, $0.sortOrder, $0.name, than: $1.addedAt, $1.providerId, $1.sortOrder, $1.name) }
+    }
+
+    private static func isMoreRecent(
+        _ lhsDate: Date?,
+        _ lhsProviderId: String,
+        _ lhsSortOrder: Int,
+        _ lhsName: String,
+        than rhsDate: Date?,
+        _ rhsProviderId: String,
+        _ rhsSortOrder: Int,
+        _ rhsName: String
+    ) -> Bool {
+        switch (lhsDate, rhsDate) {
+        case let (l?, r?) where l != r:
+            return l > r
+        case (_?, nil):
+            return true
+        case (nil, _?):
+            return false
+        default:
+            if let lId = Int(lhsProviderId), let rId = Int(rhsProviderId), lId != rId {
+                return lId > rId
+            }
+            if lhsSortOrder != rhsSortOrder {
+                return lhsSortOrder < rhsSortOrder
+            }
+            return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
+        }
     }
 
     public func replaceEpisodes(seriesId: String, episodes: [Episode]) async throws {
@@ -378,47 +400,5 @@ public actor SwiftDataCatalogueStore:
         let current = upcoming.first { $0.startUTC <= date && $0.endUTC > date }
         let next = upcoming.first { $0.startUTC > date }
         return (current, next)
-    }
-
-    // MARK: - DownloadRepository
-
-    public func fetchDownloads() async throws -> [DownloadItem] {
-        let descriptor = FetchDescriptor<DownloadItemEntity>(sortBy: [SortDescriptor(\.title)])
-        return try modelContext.fetch(descriptor).compactMap { $0.toDomain() }
-    }
-
-    public func upsertDownload(_ item: DownloadItem) async throws {
-        let targetId = item.id
-        let descriptor = FetchDescriptor<DownloadItemEntity>(predicate: #Predicate { $0.id == targetId })
-        if let existing = try modelContext.fetch(descriptor).first {
-            existing.localFilePath = item.localFilePath
-            existing.bytesDownloaded = item.bytesDownloaded
-            existing.totalBytes = item.totalBytes
-            existing.statusRaw = item.status.rawValue
-            existing.retryCount = item.retryCount
-            existing.errorMessage = item.errorMessage
-        } else {
-            modelContext.insert(
-                DownloadItemEntity(
-                    id: item.id,
-                    playlistId: item.playlistId,
-                    contentId: item.contentId,
-                    title: item.title,
-                    sourceURLString: item.sourceURL.absoluteString,
-                    localFilePath: item.localFilePath,
-                    bytesDownloaded: item.bytesDownloaded,
-                    totalBytes: item.totalBytes,
-                    statusRaw: item.status.rawValue,
-                    retryCount: item.retryCount,
-                    errorMessage: item.errorMessage
-                )
-            )
-        }
-        try modelContext.save()
-    }
-
-    public func deleteDownload(id: UUID) async throws {
-        try modelContext.delete(model: DownloadItemEntity.self, where: #Predicate { $0.id == id })
-        try modelContext.save()
     }
 }

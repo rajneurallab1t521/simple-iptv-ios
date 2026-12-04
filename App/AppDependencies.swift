@@ -40,24 +40,18 @@ final class AppDependencies {
         )
 
         let epgSync = EPGSyncService(httpClient: httpClient, epgRepository: store)
-        let downloadCoordinator = VodDownloadCoordinator(
-            downloadRepository: store,
-            preferencesStore: preferencesStore
-        )
-        let playerEngine = AVPlayerEngine()
+        let playerEngine = HybridPlaybackEngine()
 
         self.coordinatorViewModel = AppCoordinatorViewModel(
             playlistRepository: store,
             catalogueRepository: store,
             userActivityRepository: store,
             epgRepository: store,
-            downloadRepository: store,
             credentialStore: credentialStore,
             preferencesStore: preferencesStore,
             m3uImporter: m3uImporter,
             xtreamImporter: xtreamImporter,
             epgSyncService: epgSync,
-            downloadCoordinator: downloadCoordinator,
             playerEngine: playerEngine
         )
     }

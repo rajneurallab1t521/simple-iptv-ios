@@ -79,7 +79,6 @@ public actor XtreamPlaylistImporter {
                 sourceType: .xtream,
                 credentialRef: credRef,
                 epgURL: xmltvURL,
-                allowVodDownloads: false,
                 status: .connected,
                 lastRefreshAt: now,
                 createdAt: now,
@@ -240,7 +239,7 @@ public actor XtreamPlaylistImporter {
 
         let liveCatMap = mapCategories(liveCats, playlistId: playlistId, type: .live, out: &categories)
         var channels: [Channel] = []
-        for dto in liveStreams {
+        for (idx, dto) in liveStreams.enumerated() {
             guard let streamIdInt = dto.streamId?.value else { continue }
             let streamId = String(streamIdInt)
             guard let streamURL = await apiClient.buildStreamURL(
@@ -265,7 +264,9 @@ public actor XtreamPlaylistImporter {
                     categoryId: "\(playlistId.uuidString)::live::\(catKey)",
                     categoryName: catName,
                     tvgId: dto.epgChannelId,
-                    number: dto.num?.value
+                    number: dto.num?.value,
+                    addedAt: parseProviderDate(dto.added?.value),
+                    sortOrder: idx
                 )
             )
         }
@@ -280,7 +281,7 @@ public actor XtreamPlaylistImporter {
                 serverURL: serverURL, username: username, password: password, action: "get_vod_streams"
             )
             let vodCatMap = mapCategories(vodCats, playlistId: playlistId, type: .movie, out: &categories)
-            for dto in vodStreams {
+            for (idx, dto) in vodStreams.enumerated() {
                 guard let streamIdInt = dto.streamId?.value else { continue }
                 let streamId = String(streamIdInt)
                 let ext = dto.containerExtension ?? "mp4"
@@ -307,7 +308,9 @@ public actor XtreamPlaylistImporter {
                         categoryName: catName,
                         plot: dto.plot,
                         year: dto.releaseDate,
-                        genre: dto.genre
+                        genre: dto.genre,
+                        addedAt: parseProviderDate(dto.added?.value, fallback: dto.releaseDate),
+                        sortOrder: idx
                     )
                 )
             }
@@ -325,7 +328,7 @@ public actor XtreamPlaylistImporter {
                 serverURL: serverURL, username: username, password: password, action: "get_series"
             )
             let seriesCatMap = mapCategories(seriesCats, playlistId: playlistId, type: .series, out: &categories)
-            for dto in seriesDTOs {
+            for (idx, dto) in seriesDTOs.enumerated() {
                 guard let seriesIdInt = dto.seriesId?.value else { continue }
                 let seriesId = String(seriesIdInt)
                 let catKey = dto.categoryId?.value ?? "uncategorized"
@@ -341,7 +344,9 @@ public actor XtreamPlaylistImporter {
                         categoryName: catName,
                         plot: dto.plot,
                         year: dto.releaseDate,
-                        genre: dto.genre
+                        genre: dto.genre,
+                        addedAt: parseProviderDate(dto.lastModified?.value, fallback: dto.releaseDate),
+                        sortOrder: idx
                     )
                 )
             }
@@ -381,6 +386,39 @@ public actor XtreamPlaylistImporter {
         }
         return map
     }
+
+    private func parseProviderDate(_ primary: String?, fallback: String? = nil) -> Date? {
+        for raw in [primary, fallback] {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty else {
+                continue
+            }
+            if let epoch = TimeInterval(trimmed), epoch > 0 {
+                let seconds = epoch > 10_000_000_000 ? epoch / 1000.0 : epoch
+                return Date(timeIntervalSince1970: seconds)
+            }
+            if let iso = Self.isoFormatter.date(from: trimmed) {
+                return iso
+            }
+            for formatter in Self.dateFormatters {
+                if let parsed = formatter.date(from: trimmed) {
+                    return parsed
+                }
+            }
+        }
+        return nil
+    }
+
+    private static let isoFormatter = ISO8601DateFormatter()
+    private static let dateFormatters: [DateFormatter] = {
+        ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd"].map { format in
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(secondsFromGMT: 0)
+            f.dateFormat = format
+            return f
+        }
+    }()
 
     private func safeOptionalURL(_ raw: String?) -> URL? {
         guard let raw, case .success(let validated) = URLValidator.validateNetworkURL(raw) else {
