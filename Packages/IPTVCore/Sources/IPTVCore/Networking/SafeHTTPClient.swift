@@ -1,9 +1,11 @@
 import Foundation
 
 /// Enforces redirect caps, blocks unsafe redirect schemes/hosts, and strips credentials on cross-origin redirects.
-public final class SafeRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+public final class SafeRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     public let maxRedirects: Int
     public let allowPrivateHosts: Bool
+    private let lock = NSLock()
+    private var redirectCounts: [Int: Int] = [:]
 
     public init(maxRedirects: Int = 5, allowPrivateHosts: Bool = false) {
         self.maxRedirects = maxRedirects
@@ -17,32 +19,53 @@ public final class SafeRedirectDelegate: NSObject, URLSessionTaskDelegate, Senda
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
+        let count = incrementAndGetRedirectCount(for: task.taskIdentifier)
+        let sanitized = sanitizedRedirectRequest(
+            originalURL: task.originalRequest?.url,
+            newRequest: request,
+            redirectCount: count
+        )
+        completionHandler(sanitized)
+    }
+
+    public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        redirectCounts.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+    }
+
+    public func sanitizedRedirectRequest(
+        originalURL: URL?,
+        newRequest request: URLRequest,
+        redirectCount: Int
+    ) -> URLRequest? {
+        guard redirectCount <= maxRedirects else {
+            return nil
+        }
         guard let targetURL = request.url else {
-            completionHandler(nil)
-            return
+            return nil
         }
-
-        // Enforce redirect cap using task's count if available, or reject > maxRedirects
-        if let count = task.value(forKey: "_redirectCount") as? Int, count >= maxRedirects {
-            completionHandler(nil)
-            return
-        }
-
         guard case .success = URLValidator.validateNetworkURL(
             targetURL.absoluteString,
             allowPrivateHosts: allowPrivateHosts
         ) else {
-            completionHandler(nil)
-            return
+            return nil
         }
 
         var sanitizedRequest = request
-        if let originalURL = task.originalRequest?.url, !isSameOrigin(originalURL, targetURL) {
+        if let originalURL, !isSameOrigin(originalURL, targetURL) {
             sanitizedRequest.setValue(nil, forHTTPHeaderField: "Authorization")
             sanitizedRequest.setValue(nil, forHTTPHeaderField: "Cookie")
         }
+        return sanitizedRequest
+    }
 
-        completionHandler(sanitizedRequest)
+    private func incrementAndGetRedirectCount(for taskIdentifier: Int) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let next = (redirectCounts[taskIdentifier] ?? 0) + 1
+        redirectCounts[taskIdentifier] = next
+        return next
     }
 
     public func isSameOrigin(_ a: URL, _ b: URL) -> Bool {
